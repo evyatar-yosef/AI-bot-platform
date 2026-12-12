@@ -1,0 +1,14 @@
+# Never copy secrets, git history, or local artifacts into Docker images
+.git
+.gitignore
+.env
+.env.*
+node_modules
+**/node_modules
+**/dist
+coverage
+*.log
+README.md
+docker-compose.yml
+apps/dashboard
+apps/widget

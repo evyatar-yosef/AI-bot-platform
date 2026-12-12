@@ -1,0 +1,24 @@
+{
+  "name": "ai-bot-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant AI Chatbot SaaS with RAG, Google Calendar Tool Calling, and Embeddable Widget",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@ai-bot/api",
+    "dev:dashboard": "npm run dev --workspace=@ai-bot/dashboard",
+    "dev:widget": "npm run dev --workspace=@ai-bot/widget",
+    "build": "npm run build --workspace=@ai-bot/shared && npm run build --workspace=@ai-bot/api && npm run build --workspace=@ai-bot/dashboard && npm run build --workspace=@ai-bot/widget",
+    "test": "npm run test --workspace=@ai-bot/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

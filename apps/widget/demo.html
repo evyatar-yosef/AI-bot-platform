@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>אתר לקוח לדוגמה — הדגמת בידוד Shadow DOM</title>
+    <style>
+      /* Intentionally aggressive host website CSS to prove Shadow DOM isolation! */
+      body {
+        font-family: Georgia, serif;
+        background: #fef9c3;
+        color: #1c1917;
+        padding: 40px;
+        max-width: 720px;
+        margin: 0 auto;
+        line-height: 1.6;
+      }
+      button {
+        background: crimson;
+        color: yellow;
+        border: 4px dashed black;
+        padding: 10px 20px;
+        font-size: 18px;
+        cursor: pointer;
+      }
+      input {
+        padding: 10px;
+        width: 100%;
+        max-width: 460px;
+        font-size: 15px;
+        margin: 8px 0;
+        direction: ltr;
+      }
+      .box {
+        background: #fffbeb;
+        border: 2px solid #d97706;
+        border-radius: 12px;
+        padding: 20px;
+        margin-top: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🌐 אתר תדמית של לקוח חיצוני</h1>
+    <p>
+      לעמוד הזה יש <strong>CSS אגרסיבי במיוחד</strong> (כל הכפתורים אדומים עם מסגרת שחורה מקווקוות).
+      שים לב שבועת הצ׳אט בפינה הימנית התחתונה <strong>לא מושפעת בכלל</strong> —
+      כי היא מבודדת לחלוטין בתוך <code>Shadow DOM</code>!
+    </p>
+    <button onclick="alert('זה כפתור רגיל של אתר הלקוח')">כפתור של אתר הלקוח</button>
+
+    <div class="box" id="loader-box">
+      <h3>טעינת הווידג׳ט עם מפתח העסק שלך:</h3>
+      <p id="status-text">הדבק את ה־API Key מלוח הניהול (או פתח עמוד זה דרך הכפתור בלוח הניהול):</p>
+      <input id="key-input" type="text" placeholder="aib_live_..." />
+      <br />
+      <button id="load-btn" type="button">טען את הווידג׳ט באתר</button>
+    </div>
+
+    <script>
+      function mountWidget(apiKey) {
+        if (!apiKey) return;
+        const existing = document.getElementById('ai-bot-widget-host');
+        if (existing) existing.remove();
+
+        const script = document.createElement('script');
+        script.src = '/dist/widget.iife.js?v=' + Date.now();
+        script.setAttribute('data-api-key', apiKey);
+        script.setAttribute('data-api-url', 'http://localhost:4000');
+        document.body.appendChild(script);
+
+        document.getElementById('status-text').innerHTML =
+          '✅ הווידג׳ט נטען בהצלחה! לחץ על בועת הצ׳אט (💬) בפינה הימנית התחתונה.';
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const urlKey = params.get('apiKey');
+      if (urlKey) {
+        document.getElementById('key-input').value = urlKey;
+        mountWidget(urlKey);
+      }
+
+      document.getElementById('load-btn').addEventListener('click', () => {
+        const key = document.getElementById('key-input').value.trim();
+        if (key) mountWidget(key);
+      });
+    </script>
+  </body>
+</html>

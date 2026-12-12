@@ -1,0 +1,156 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
+model Tenant {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  apiKey         String   @unique @map("api_key")
+  allowedOrigins String[] @default([]) @map("allowed_origins")
+  botName        String   @default("AI Assistant") @map("bot_name")
+  systemPrompt   String   @default("You are a helpful AI assistant for this business. Answer accurately based on the provided business knowledge base.") @map("system_prompt")
+  aiProvider     String   @default("gemini") @map("ai_provider")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  users            User[]
+  documents        Document[]
+  documentChunks   DocumentChunk[]
+  conversations    Conversation[]
+  messages         Message[]
+  oauthConnections OAuthConnection[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String   @map("tenant_id")
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(OWNER)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Document {
+  id           String         @id @default(cuid())
+  tenantId     String         @map("tenant_id")
+  title        String
+  fileName     String         @map("file_name")
+  mimeType     String         @map("mime_type")
+  sizeBytes    Int            @map("size_bytes")
+  s3Key        String         @map("s3_key")
+  status       DocumentStatus @default(PENDING)
+  errorMessage String?        @map("error_message")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chunks DocumentChunk[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("documents")
+}
+
+model DocumentChunk {
+  id         String                       @id @default(cuid())
+  tenantId   String                       @map("tenant_id")
+  documentId String                       @map("document_id")
+  content    String
+  chunkIndex Int                          @map("chunk_index")
+  embedding  Unsupported("vector(768)")?
+  createdAt  DateTime                     @default(now()) @map("created_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([documentId])
+  @@map("document_chunks")
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  tenantId  String   @map("tenant_id")
+  visitorId String   @map("visitor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([tenantId])
+  @@index([tenantId, visitorId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  tenantId       String      @map("tenant_id")
+  conversationId String      @map("conversation_id")
+  role           MessageRole
+  content        String
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model OAuthConnection {
+  id                    String    @id @default(cuid())
+  tenantId              String    @map("tenant_id")
+  provider              String
+  encryptedAccessToken  String    @map("encrypted_access_token")
+  encryptedRefreshToken String    @map("encrypted_refresh_token")
+  expiresAt             DateTime? @map("expires_at")
+  calendarId            String    @default("primary") @map("calendar_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, provider])
+  @@index([tenantId])
+  @@map("oauth_connections")
+}
