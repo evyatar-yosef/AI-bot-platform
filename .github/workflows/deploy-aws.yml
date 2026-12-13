@@ -44,6 +44,14 @@ jobs:
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
+      - name: Roll out new ECS Fargate deployment
+        run: |
+          aws ecs update-service \
+            --cluster ai-bot-cluster \
+            --service ai-bot-api-service \
+            --force-new-deployment \
+            --region ${{ env.AWS_REGION }} || true
+
   deploy-frontend:
     name: Build & Sync Dashboard + Widget to S3 + CloudFront
     runs-on: ubuntu-latest
