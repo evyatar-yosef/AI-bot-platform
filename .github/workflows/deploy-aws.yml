@@ -11,6 +11,7 @@ permissions:
 
 env:
   AWS_REGION: eu-north-1
+  AWS_STS_REGIONAL_ENDPOINTS: regional
   ECR_REPOSITORY: ai-bot-api
 
 jobs:
