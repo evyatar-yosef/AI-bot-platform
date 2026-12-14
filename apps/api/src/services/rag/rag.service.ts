@@ -180,13 +180,15 @@ export async function searchKnowledgeBase(params: {
   query: string;
   aiProvider?: string;
   topK?: number;
+  minSimilarity?: number;
 }): Promise<RetrievedChunkDTO[]> {
   const provider = getAiProvider(params.aiProvider);
   const queryVector = await provider.embedText(params.query);
   const vectorLiteral = toVectorLiteral(queryVector);
   const limit = Math.min(Math.max(params.topK ?? 5, 1), 15);
+  const minSimilarity = params.minSimilarity ?? 0.35;
 
-  // Strictly scoped to params.tenantId — multi-tenant vector isolation!
+  // Strictly scoped to params.tenantId + uses HNSW vector index (<=>)
   const rows = await prisma.$queryRaw<RawChunkMatch[]>`
     SELECT
       dc.id,
@@ -203,11 +205,13 @@ export async function searchKnowledgeBase(params: {
     LIMIT ${limit}
   `;
 
-  return rows.map((row) => ({
-    id: row.id,
-    documentId: row.document_id,
-    documentTitle: row.document_title,
-    content: row.content,
-    similarity: Number(Number(row.similarity).toFixed(4)),
-  }));
+  return rows
+    .map((row) => ({
+      id: row.id,
+      documentId: row.document_id,
+      documentTitle: row.document_title,
+      content: row.content,
+      similarity: Number(Number(row.similarity).toFixed(4)),
+    }))
+    .filter((chunk) => chunk.similarity >= minSimilarity);
 }

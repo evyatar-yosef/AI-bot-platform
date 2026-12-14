@@ -170,13 +170,28 @@ async function getAuthorizedCalendarClient(tenantId: string) {
   };
 }
 
+const DEFAULT_TIMEZONE = 'Asia/Jerusalem';
+
 /**
- * Tool 1 for AI: Check available 30/60-min appointment slots on a given YYYY-MM-DD date.
+ * Converts a YYYY-MM-DD + HH:mm wall-clock time in a given IANA timezone (e.g., Asia/Jerusalem)
+ * to a UTC Date, properly accounting for Daylight Saving Time.
+ */
+function zonedWallClockToUtc(dateStr: string, hour: number, minute: number, timeZone: string): Date {
+  const approxUtc = new Date(`${dateStr}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00Z`);
+  const inTz = new Date(approxUtc.toLocaleString('en-US', { timeZone }));
+  const diffMs = approxUtc.getTime() - inTz.getTime();
+  return new Date(approxUtc.getTime() + diffMs);
+}
+
+/**
+ * Tool 1 for AI: Check available 30/60-min appointment slots on a given YYYY-MM-DD date
+ * in the business's local timezone (Asia/Jerusalem by default, 09:00-18:00).
  */
 export async function checkCalendarAvailability(params: {
   tenantId: string;
   date: string;
   durationMinutes?: number;
+  timeZone?: string;
 }) {
   const client = await getAuthorizedCalendarClient(params.tenantId);
   if (!client) {
@@ -188,9 +203,10 @@ export async function checkCalendarAvailability(params: {
     };
   }
 
+  const timeZone = params.timeZone || DEFAULT_TIMEZONE;
   const duration = Math.min(Math.max(params.durationMinutes ?? 30, 15), 180);
-  const dayStart = new Date(`${params.date}T09:00:00Z`);
-  const dayEnd = new Date(`${params.date}T17:00:00Z`);
+  const dayStart = zonedWallClockToUtc(params.date, 9, 0, timeZone);
+  const dayEnd = zonedWallClockToUtc(params.date, 18, 0, timeZone);
 
   if (Number.isNaN(dayStart.getTime())) {
     return {
@@ -206,6 +222,7 @@ export async function checkCalendarAvailability(params: {
     timeMax: dayEnd.toISOString(),
     singleEvents: true,
     orderBy: 'startTime',
+    timeZone,
   });
 
   const busyRanges = (eventsRes.data.items ?? [])
@@ -215,20 +232,30 @@ export async function checkCalendarAvailability(params: {
     }))
     .filter((r) => !Number.isNaN(r.start) && !Number.isNaN(r.end));
 
-  const freeSlots: string[] = [];
+  const freeSlots: Array<{ iso: string; localTime: string }> = [];
   const stepMs = duration * 60 * 1000;
 
   for (let t = dayStart.getTime(); t + stepMs <= dayEnd.getTime(); t += stepMs) {
     const slotEnd = t + stepMs;
     const overlaps = busyRanges.some((b) => t < b.end && slotEnd > b.start);
     if (!overlaps) {
-      freeSlots.push(new Date(t).toISOString());
+      const slotDate = new Date(t);
+      freeSlots.push({
+        iso: slotDate.toISOString(),
+        localTime: slotDate.toLocaleTimeString('he-IL', {
+          timeZone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }),
+      });
     }
   }
 
   return {
     available: freeSlots.length > 0,
     date: params.date,
+    timeZone,
     durationMinutes: duration,
     freeSlots: freeSlots.slice(0, 12),
   };

@@ -443,17 +443,43 @@
       const res = await fetch(`${apiUrl}/api/v1/widget/config`, {
         headers: { 'X-API-Key': apiKey },
       });
-      if (!res.ok) return;
-      const cfg = (await res.json()) as { botName?: string };
+      const cfg = res.ok ? ((await res.json()) as { botName?: string }) : {};
       if (cfg.botName) {
         titleEl.textContent = cfg.botName;
       }
+
       if (!welcomed) {
         welcomed = true;
-        appendMessage(
-          'assistant',
-          `שלום! אני ${cfg.botName || 'העוזר הדיגיטלי'}. במה אוכל לעזור לך היום?`,
-        );
+        // Restore prior conversation history if the visitor refreshes the page
+        let restored = false;
+        if (conversationId) {
+          try {
+            const histRes = await fetch(
+              `${apiUrl}/api/v1/widget/conversations/${encodeURIComponent(conversationId)}?visitorId=${encodeURIComponent(visitorId)}`,
+              { headers: { 'X-API-Key': apiKey } },
+            );
+            if (histRes.ok) {
+              const hist = (await histRes.json()) as {
+                messages?: Array<{ role: 'user' | 'assistant'; content: string }>;
+              };
+              if (hist.messages && hist.messages.length > 0) {
+                for (const m of hist.messages) {
+                  appendMessage(m.role, m.content);
+                }
+                restored = true;
+              }
+            }
+          } catch {
+            // Fall back to fresh welcome message
+          }
+        }
+
+        if (!restored) {
+          appendMessage(
+            'assistant',
+            `שלום! אני ${cfg.botName || 'העוזר הדיגיטלי'}. במה אוכל לעזור לך היום?`,
+          );
+        }
       }
     } catch {
       if (!welcomed) {

@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { prisma } from '../../db/prisma.js';
 import {
   requireWidgetAuth,
   widgetRateLimiter,
 } from '../../middleware/widgetAuth.js';
+import { asyncHandler } from '../../utils/asyncHandler.js';
 import { logger } from '../../utils/logger.js';
 import { streamChatTurn } from './chat.service.js';
 
@@ -25,6 +27,57 @@ widgetRouter.get('/config', (req, res) => {
     businessName: tenant.name,
   });
 });
+
+// Restore previous chat messages on page reload (strictly scoped to tenant + visitorId)
+widgetRouter.get(
+  '/conversations/:id',
+  asyncHandler(async (req, res) => {
+    const tenant = req.widgetTenant!;
+    const visitorId =
+      typeof req.query.visitorId === 'string' ? req.query.visitorId.trim() : '';
+
+    if (!visitorId) {
+      res.status(400).json({
+        error: { code: 'VISITOR_ID_REQUIRED', message: 'visitorId query parameter is required' },
+      });
+      return;
+    }
+
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        id: String(req.params.id),
+        tenantId: tenant.id,
+        visitorId,
+      },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'asc' },
+          take: 50,
+          select: { id: true, role: true, content: true, createdAt: true },
+        },
+      },
+    });
+
+    if (!conversation) {
+      res.status(404).json({
+        error: { code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found' },
+      });
+      return;
+    }
+
+    res.status(200).json({
+      conversationId: conversation.id,
+      messages: conversation.messages
+        .filter((m) => m.role === 'USER' || m.role === 'ASSISTANT')
+        .map((m) => ({
+          id: m.id,
+          role: m.role === 'USER' ? 'user' : 'assistant',
+          content: m.content,
+          createdAt: m.createdAt.toISOString(),
+        })),
+    });
+  }),
+);
 
 widgetRouter.post('/chat/stream', async (req, res) => {
   const parsed = chatRequestSchema.safeParse(req.body);

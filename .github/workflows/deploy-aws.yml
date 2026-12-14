@@ -12,6 +12,8 @@ env:
   AWS_REGION: eu-north-1
   AWS_STS_REGIONAL_ENDPOINTS: regional
   ECR_REPOSITORY: ai-bot-api
+  ECS_CLUSTER: ai-bot-cluster
+  ECS_SERVICE: ai-bot-api-service
 
 jobs:
   deploy-api:
@@ -44,13 +46,44 @@ jobs:
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
-      - name: Roll out new ECS Fargate deployment
+      - name: Roll out new ECS Fargate deployment and wait until stable
         run: |
           aws ecs update-service \
-            --cluster ai-bot-cluster \
-            --service ai-bot-api-service \
+            --cluster $ECS_CLUSTER \
+            --service $ECS_SERVICE \
             --force-new-deployment \
-            --region ${{ env.AWS_REGION }} || true
+            --region $AWS_REGION
+          aws ecs wait services-stable \
+            --cluster $ECS_CLUSTER \
+            --services $ECS_SERVICE \
+            --region $AWS_REGION
+
+      - name: Sync CloudFront API Origin to new ECS Fargate Public IP
+        if: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID != '' }}
+        env:
+          DIST_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+        run: |
+          TASK_ARN=$(aws ecs list-tasks --cluster $ECS_CLUSTER --service-name $ECS_SERVICE --desired-status RUNNING --region $AWS_REGION --query "taskArns[0]" --output text)
+          if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
+            echo "ECS service is paused (0 running tasks); skipping CloudFront origin sync."
+            exit 0
+          fi
+          ENI_ID=$(aws ecs describe-tasks --cluster $ECS_CLUSTER --tasks "$TASK_ARN" --region $AWS_REGION --query "tasks[0].attachments[0].details[?name=='networkInterfaceId'].value" --output text)
+          PUB_IP=$(aws ec2 describe-network-interfaces --network-interface-ids "$ENI_ID" --region $AWS_REGION --query "NetworkInterfaces[0].Association.PublicIp" --output text)
+          NEW_DOMAIN="ec2-${PUB_IP//./-}.${AWS_REGION}.compute.amazonaws.com"
+          echo "Syncing CloudFront API origin to: $NEW_DOMAIN"
+
+          aws cloudfront get-distribution-config --id "$DIST_ID" > cf.json
+          ETAG=$(jq -r '.ETag' cf.json)
+          CURRENT_DOMAIN=$(jq -r '.DistributionConfig.Origins.Items[] | select(.Id=="ECS-ai-bot-api") | .DomainName' cf.json)
+
+          if [ "$CURRENT_DOMAIN" != "$NEW_DOMAIN" ]; then
+            jq --arg d "$NEW_DOMAIN" '.DistributionConfig | (.Origins.Items[] | select(.Id=="ECS-ai-bot-api") | .DomainName) = $d' cf.json > cf-updated.json
+            aws cloudfront update-distribution --id "$DIST_ID" --if-match "$ETAG" --distribution-config file://cf-updated.json > /dev/null
+            echo "CloudFront API origin updated successfully!"
+          else
+            echo "CloudFront API origin already up to date."
+          fi
 
   deploy-frontend:
     name: Build & Sync Dashboard + Widget to S3 + CloudFront
@@ -61,10 +94,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install & build frontend apps
