@@ -7,7 +7,10 @@ import type {
 } from '@ai-bot/shared';
 
 export const API_BASE =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:4000';
+  import.meta.env.VITE_API_URL?.replace(/\/$/, '') ||
+  (typeof window !== 'undefined' && window.location.hostname !== 'localhost'
+    ? window.location.origin
+    : 'http://localhost:4000');
 
 const TOKEN_KEY = 'aibot_jwt_token';
 const ACTIVE_TENANT_KEY = 'aibot_active_tenant_id';

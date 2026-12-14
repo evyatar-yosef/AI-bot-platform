@@ -21,7 +21,10 @@ const ACCENT_PRESETS = [
 
 export function EmbedTab({ tenant, onTenantUpdated }: Props) {
   const widgetScriptUrl =
-    import.meta.env.VITE_WIDGET_URL || 'http://localhost:5174/widget.iife.js';
+    import.meta.env.VITE_WIDGET_URL ||
+    (typeof window !== 'undefined' && window.location.hostname !== 'localhost'
+      ? `${window.location.origin}/widget.iife.js`
+      : 'http://localhost:5174/widget.iife.js');
 
   const [mode, setMode] = useState<'floating' | 'inline'>('floating');
   const [accent, setAccent] = useState('#0037B0');
